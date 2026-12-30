@@ -1,0 +1,45 @@
+name: seccomp-user-notif-test
+
+# Fork-only CI for the seccomp USER_NOTIF guard. It builds nsjail from the
+# pull request branch and runs tests/seccomp_user_notif_test.sh against the
+# built binary on a stock runner, so the probe is executed in a real jail.
+# This workflow is not part of the pull request itself.
+
+on:
+  push:
+    branches:
+      - ci/seccomp-user-notif-test
+  workflow_dispatch:
+
+jobs:
+  jail-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: seccomp-user-notif-denylist
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex pkg-config \
+            libprotobuf-dev protobuf-compiler \
+            libnl-3-dev libnl-route-3-dev
+
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          echo "max_user_namespaces=$(cat /proc/sys/user/max_user_namespaces)"
+          uname -a
+
+      - name: Build nsjail
+        run: make -j"$(nproc)"
+
+      - name: Run the seccomp USER_NOTIF test
+        run: ./tests/seccomp_user_notif_test.sh ./nsjail
